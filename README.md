@@ -153,8 +153,10 @@ session's PipeWire socket on its own. The panel's **Mode Adjustment** button
 applies the chosen mode to the hardware via the vendor EC.
 
 **Weather** appears on the date tile automatically, auto-located from the
-machine's public IP. To pin a location or turn it off, edit
-`/etc/default/scc-lcd`:
+machine's public IP. Forecast data comes from
+[met.no](https://api.met.no) — the same free, keyless source the GNOME Weather
+app uses — so the panel matches your desktop weather. To pin a location or turn
+it off, edit `/etc/default/scc-lcd`:
 
 ```bash
 #OW_LOCATION=off          # disable weather (no external calls)

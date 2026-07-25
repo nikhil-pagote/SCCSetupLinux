@@ -969,7 +969,7 @@ impl WeatherState {
                 };
             }
             if let Some(loc) = &self.located {
-                if let Some(w) = fetch_open_meteo(loc) {
+                if let Some(w) = fetch_met_no(loc) {
                     self.last = Some(w);
                 }
             }
@@ -1003,9 +1003,17 @@ fn parse_ipapi(json: &str) -> Option<Located> {
     Some(Located { lat, lon, zone })
 }
 
+/// Identifying User-Agent. met.no rejects requests without one; ip-api and the
+/// Open-Meteo geocoder accept it fine, so all requests carry it.
+const HTTP_UA: &str = concat!(
+    "scc-lcd-daemon/",
+    env!("CARGO_PKG_VERSION"),
+    " (github.com/nikhil-pagote/SCCSetupLinux)"
+);
+
 fn curl_get(url: &str) -> Option<String> {
     let out = std::process::Command::new("curl")
-        .args(["-s", "--connect-timeout", "3", "--max-time", "5", url])
+        .args(["-s", "--connect-timeout", "3", "--max-time", "5", "-A", HTTP_UA, url])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -1051,34 +1059,45 @@ fn parse_geocode(json: &str) -> Option<Located> {
     Some(Located { lat, lon, zone })
 }
 
-fn fetch_open_meteo(loc: &Located) -> Option<Weather> {
+/// Fetch from met.no's locationforecast -- the same source GNOME Weather /
+/// libgweather use, so the panel agrees with the desktop app. Keyless; the
+/// service requires an identifying User-Agent (set in `curl_get`). Coordinates
+/// are truncated to 4 decimals as met.no requests (it caches by rounded coords).
+fn fetch_met_no(loc: &Located) -> Option<Weather> {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.6}&longitude={:.6}\
-         &current=temperature_2m,weather_code,is_day\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min\
-         &timezone=auto&forecast_days=1",
+        "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={:.4}&lon={:.4}",
         loc.lat, loc.lon
     );
-    parse_open_meteo(&curl_get(&url)?, &loc.zone)
+    parse_met_no(&curl_get(&url)?, &loc.zone)
 }
 
-/// Read the current conditions and today's min/max. The keys are looked up
-/// inside the `current`/`daily` objects specifically, because Open-Meteo emits
-/// `current_units`/`daily_units` blocks first whose string values (e.g.
-/// `"weather_code":"wmo code"`) would otherwise shadow the real numbers.
-fn parse_open_meteo(json: &str, zone: &str) -> Option<Weather> {
-    let current = json_object(json, "\"current\":")?;
-    let daily = json_object(json, "\"daily\":")?;
-    let code = json_number(current, "\"weather_code\":")? as i64;
-    let is_day = json_number(current, "\"is_day\":").unwrap_or(1.0) as i64 != 0;
-    let lo = json_array_first(daily, "\"temperature_2m_min\":")?;
-    let hi = json_array_first(daily, "\"temperature_2m_max\":")?;
+/// Parse a met.no `compact` response. The first timeseries entry is the current
+/// hour: its `symbol_code` is the condition and its `air_temperature` the
+/// current reading; today's hi/lo is the range of the next ~24 hourly instant
+/// temperatures. Searches start at `"timeseries":` so the `meta.units` block
+/// (whose `"air_temperature":"celsius"` would otherwise shadow the number) is
+/// skipped -- the same class of bug as Open-Meteo's `_units` blocks.
+fn parse_met_no(json: &str, zone: &str) -> Option<Weather> {
+    let ts = &json[json.find("\"timeseries\":")?..];
+    let symbol = json_string(ts, "\"symbol_code\":")?;
+    let cur = json_number(ts, "\"air_temperature\":")?;
+    let (mut lo, mut hi) = (cur, cur);
+    let mut rest = ts;
+    for _ in 0..24 {
+        let Some(i) = rest.find("\"air_temperature\":") else { break };
+        rest = &rest[i + "\"air_temperature\":".len()..];
+        if let Some(t) = json_number(rest, "") {
+            lo = lo.min(t);
+            hi = hi.max(t);
+        }
+    }
+    let (base, is_day) = split_symbol(&symbol);
     Some(Weather {
-        code: wmo_to_panel(code, is_day),
+        code: metno_to_panel(base, is_day),
         lo: lo.round() as i64,
         hi: hi.round() as i64,
         zone: sanitize(zone),
-        desc: sanitize(wmo_desc(code)),
+        desc: sanitize(&metno_desc(base)),
     })
 }
 
@@ -1090,62 +1109,90 @@ fn sanitize(s: &str) -> String {
         .collect()
 }
 
-/// Open-Meteo WMO weather code -> panel icon code (1..40), with day/night
-/// variants for clear and cloudy conditions. Unknown codes fall back to
-/// overcast (9).
-fn wmo_to_panel(code: i64, is_day: bool) -> i64 {
-    match code {
-        0 => if is_day { 1 } else { 3 },
-        1 => if is_day { 5 } else { 6 },
-        2 => if is_day { 7 } else { 8 },
-        3 => 9,
-        45 | 48 => 30,
-        51 | 53 | 55 => 13,
-        56 | 57 => 19,
-        61 => 13,
-        63 => 14,
-        65 => 15,
-        66 | 67 => 19,
-        71 => 22,
-        73 => 23,
-        75 => 24,
-        77 => 21,
-        80 | 81 => 10,
-        82 => 15,
-        85 | 86 => 24,
-        95 => 11,
-        96 | 99 => 16,
-        _ => 9,
+/// Split a met.no `symbol_code` into its base and day/night flag, e.g.
+/// `partlycloudy_day` -> (`partlycloudy`, true). Bare codes (`cloudy`, `rain`)
+/// and `_polartwilight` are treated as day.
+fn split_symbol(symbol: &str) -> (&str, bool) {
+    if let Some(b) = symbol.strip_suffix("_day") {
+        (b, true)
+    } else if let Some(b) = symbol.strip_suffix("_night") {
+        (b, false)
+    } else if let Some(b) = symbol.strip_suffix("_polartwilight") {
+        (b, true)
+    } else {
+        (symbol, true)
     }
 }
 
-/// Short description for a WMO code (Open-Meteo returns no text field).
-fn wmo_desc(code: i64) -> &'static str {
-    match code {
-        0 => "clear sky",
-        1 => "mainly clear",
-        2 => "partly cloudy",
-        3 => "overcast",
-        45 | 48 => "fog",
-        51 => "light drizzle",
-        53 => "drizzle",
-        55 => "dense drizzle",
-        56 | 57 => "freezing drizzle",
-        61 => "light rain",
-        63 => "rain",
-        65 => "heavy rain",
-        66 | 67 => "freezing rain",
-        71 => "light snow",
-        73 => "snow",
-        75 => "heavy snow",
-        77 => "snow grains",
-        80 => "light showers",
-        81 => "showers",
-        82 => "violent showers",
-        85 | 86 => "snow showers",
-        95 => "thunderstorm",
-        96 | 99 => "thunderstorm, hail",
-        _ => "",
+/// met.no symbol base -> panel icon code, onto the icon set verified by sweeping
+/// the AtomMan X7 Ti panel (1 sun, 2 sun+cloud, 3 moon, 4/5 showers night/day,
+/// 6/20 thunder, 7/8 night rain, 10 drizzle, 11-14 snow, 24 cloudy/fog,
+/// 32 raindrops, 34 ice/sleet). The panel has no plain "moon" or "overcast
+/// cloud", so clear-night uses 3 and overcast/fog use 24. met.no names are
+/// compositional ({light,heavy}+{rain,sleet,snow}+showers?+andthunder?), so
+/// precipitation is matched by substring rather than an exhaustive table.
+fn metno_to_panel(base: &str, is_day: bool) -> i64 {
+    match base {
+        "clearsky" => if is_day { 1 } else { 3 },
+        "fair" | "partlycloudy" => if is_day { 2 } else { 3 },
+        "cloudy" | "fog" => 24,
+        _ if base.contains("snow") => {
+            if base.starts_with("heavy") {
+                14
+            } else if base.starts_with("light") {
+                12
+            } else {
+                13
+            }
+        }
+        _ if base.contains("sleet") => 34, // rain/snow mix -> ice
+        _ if base.contains("rain") => {
+            if base.contains("thunder") {
+                if is_day { 20 } else { 6 }
+            } else if base.contains("showers") {
+                if is_day { 5 } else { 4 }
+            } else if base.starts_with("light") {
+                10
+            } else if base.starts_with("heavy") {
+                if is_day { 32 } else { 8 }
+            } else if is_day {
+                32
+            } else {
+                7
+            }
+        }
+        _ => 24, // unknown -> cloudy
+    }
+}
+
+/// Human description for a met.no symbol base, built from its parts so the ~40
+/// compositional codes need no exhaustive table.
+fn metno_desc(base: &str) -> String {
+    match base {
+        "clearsky" => "clear sky".into(),
+        "fair" => "fair".into(),
+        "partlycloudy" => "partly cloudy".into(),
+        "cloudy" => "cloudy".into(),
+        "fog" => "fog".into(),
+        _ => {
+            let intensity = if base.starts_with("heavy") {
+                "heavy "
+            } else if base.starts_with("light") {
+                "light "
+            } else {
+                ""
+            };
+            let kind = if base.contains("snow") {
+                "snow"
+            } else if base.contains("sleet") {
+                "sleet"
+            } else {
+                "rain"
+            };
+            let showers = if base.contains("showers") { " showers" } else { "" };
+            let thunder = if base.contains("thunder") { " and thunder" } else { "" };
+            format!("{intensity}{kind}{showers}{thunder}")
+        }
     }
 }
 
@@ -1157,39 +1204,10 @@ fn json_number(s: &str, key: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-fn json_array_first(s: &str, key: &str) -> Option<f64> {
-    let rest = s[s.find(key)? + key.len()..].trim_start().strip_prefix('[')?.trim_start();
-    let end = rest
-        .find(|c: char| !matches!(c, '0'..='9' | '-' | '+' | '.' | 'e' | 'E'))
-        .unwrap_or(rest.len());
-    rest[..end].parse().ok()
-}
-
 fn json_string(s: &str, key: &str) -> Option<String> {
     let rest = s[s.find(key)? + key.len()..].trim_start().strip_prefix('"')?;
     let end = rest.find('"')?;
     Some(rest[..end].to_string())
-}
-
-/// Inner text of the object value at `key` (`key` must include the closing
-/// quote and colon, e.g. `"current":`, so `"current_units":` is not matched),
-/// delimited by its matching brace.
-fn json_object<'a>(s: &'a str, key: &str) -> Option<&'a str> {
-    let rest = s[s.find(key)? + key.len()..].trim_start().strip_prefix('{')?;
-    let mut depth = 1;
-    for (idx, c) in rest.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&rest[..idx]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// Values detected once at startup rather than hardcoded, so the same binary
@@ -1654,37 +1672,63 @@ mod tests {
     }
 
     #[test]
-    fn wmo_maps_day_night_and_unknown() {
-        assert_eq!(wmo_to_panel(0, true), 1); // clear, day
-        assert_eq!(wmo_to_panel(0, false), 3); // clear, night
-        assert_eq!(wmo_to_panel(95, true), 11); // thunderstorm
-        assert_eq!(wmo_to_panel(96, true), 16); // thunderstorm w/ hail
-        assert_eq!(wmo_to_panel(12345, true), 9); // unknown -> overcast
+    fn metno_symbol_splits_day_night() {
+        assert_eq!(split_symbol("partlycloudy_day"), ("partlycloudy", true));
+        assert_eq!(split_symbol("clearsky_night"), ("clearsky", false));
+        assert_eq!(split_symbol("fair_polartwilight"), ("fair", true));
+        assert_eq!(split_symbol("cloudy"), ("cloudy", true));
     }
 
     #[test]
-    fn open_meteo_reads_current_then_daily() {
-        // *_units blocks come first and their STRING values must not be read as
-        // the data (this shadowing was a real bug).
-        let json = r#"{"latitude":39.7,"longitude":-104.9,
-          "current_units":{"weather_code":"wmo code","is_day":""},
-          "current":{"time":"t","temperature_2m":18.4,"weather_code":3,"is_day":1},
-          "daily_units":{"temperature_2m_max":"°C","temperature_2m_min":"°C"},
-          "daily":{"time":["d"],"weather_code":[61],"temperature_2m_max":[26.6],"temperature_2m_min":[11.2]}}"#;
-        let w = parse_open_meteo(json, "Denver,US").expect("parsed");
-        assert_eq!(w.code, 9, "current weather_code 3 (overcast), not daily's 61");
-        assert_eq!((w.lo, w.hi), (11, 27), "rounded from daily min/max");
-        assert_eq!(w.zone, "Denver,US");
-        assert_eq!(w.desc, "overcast");
+    fn metno_maps_symbols_to_panel_icons() {
+        assert_eq!(metno_to_panel("clearsky", true), 1); // sun
+        assert_eq!(metno_to_panel("clearsky", false), 3); // moon
+        assert_eq!(metno_to_panel("fair", true), 2); // sun+cloud
+        assert_eq!(metno_to_panel("partlycloudy", false), 3); // moon+cloud
+        assert_eq!(metno_to_panel("cloudy", true), 24); // cloudy
+        assert_eq!(metno_to_panel("fog", true), 24); // cloudy/fog
+        assert_eq!(metno_to_panel("lightrain", true), 10); // drizzle
+        assert_eq!(metno_to_panel("rain", false), 7); // rain, night
+        assert_eq!(metno_to_panel("heavyrain", false), 8); // heavy rain, night
+        assert_eq!(metno_to_panel("rainshowers", true), 5); // showers, day
+        assert_eq!(metno_to_panel("rainshowers", false), 4); // showers, night
+        assert_eq!(metno_to_panel("rainshowersandthunder", true), 20); // thunder, day
+        assert_eq!(metno_to_panel("rainandthunder", false), 6); // thunder, night
+        assert_eq!(metno_to_panel("heavysleet", true), 34); // ice
+        assert_eq!(metno_to_panel("lightsnow", true), 12); // light snow
+        assert_eq!(metno_to_panel("snow", true), 13); // snow
+        assert_eq!(metno_to_panel("heavysnowshowers", true), 14); // heavy snow
+        assert_eq!(metno_to_panel("nonsense", true), 24); // unknown -> cloudy
     }
 
     #[test]
-    fn open_meteo_night_clear_uses_night_icon() {
-        let json = r#"{"current":{"weather_code":0,"is_day":0},
-          "daily":{"temperature_2m_max":[5.0],"temperature_2m_min":[-2.4]}}"#;
-        let w = parse_open_meteo(json, "z").expect("parsed");
-        assert_eq!(w.code, 3, "clear at night");
-        assert_eq!((w.lo, w.hi), (-2, 5));
+    fn metno_parses_current_and_daily_range() {
+        // meta.units lists "air_temperature":"celsius" first; searches start at
+        // "timeseries:" so that string is not read as the number (same class of
+        // bug as Open-Meteo's _units blocks). hi/lo come from hourly instants.
+        let json = r#"{"type":"Feature","properties":{
+          "meta":{"updated_at":"t","units":{"air_temperature":"celsius"}},
+          "timeseries":[
+            {"time":"2026-07-25T09:00:00Z","data":{"instant":{"details":{"air_temperature":19.1}},
+              "next_1_hours":{"summary":{"symbol_code":"partlycloudy_day"}}}},
+            {"time":"2026-07-25T10:00:00Z","data":{"instant":{"details":{"air_temperature":22.6}}}},
+            {"time":"2026-07-25T11:00:00Z","data":{"instant":{"details":{"air_temperature":13.2}}}}
+          ]}}"#;
+        let w = parse_met_no(json, "Luton,GB").expect("parsed");
+        assert_eq!(w.code, 2, "partly cloudy day -> sun+cloud");
+        assert_eq!((w.lo, w.hi), (13, 23), "rounded from hourly instant temps");
+        assert_eq!(w.zone, "Luton,GB");
+        assert_eq!(w.desc, "partly cloudy");
+    }
+
+    #[test]
+    fn metno_night_clear_uses_night_icon() {
+        let json = r#"{"properties":{"meta":{"units":{"air_temperature":"celsius"}},
+          "timeseries":[{"time":"t","data":{"instant":{"details":{"air_temperature":-2.4}},
+            "next_1_hours":{"summary":{"symbol_code":"clearsky_night"}}}}]}}"#;
+        let w = parse_met_no(json, "z").expect("parsed");
+        assert_eq!(w.code, 3, "clear at night -> moon");
+        assert_eq!((w.lo, w.hi), (-2, -2));
     }
 
     #[test]

@@ -149,7 +149,7 @@ from a mix of sources:
 | Disk usage | `statvfs("/")` | |
 | Disk temp | `nvme` hwmon, then `drivetemp`, by canonical path | `disk_temp_c()` |
 | Date/time | `libc::localtime_r` | local time, Win32-style Week field |
-| Weather | Open-Meteo via `curl` (see below) | optional; on the date tile |
+| Weather | met.no via `curl` (see below) | optional; on the date tile |
 | Fan RPM | vendor EC reg `0x18`/`0x19` | sanity-checked, else reuses last good |
 | Network rates | `/proc/net/dev`, physical interfaces only | delta over elapsed time |
 | Volume | `wpctl get-volume` | reported back so the panel's slider stays in sync |
@@ -235,12 +235,16 @@ with that UID and its `XDG_RUNTIME_DIR` set, calling `wpctl set-volume` /
 
 The date tile can carry weather. `WeatherState` reads `OW_LOCATION` (unset =
 auto-locate by public IP via ip-api.com; `off` = disabled; otherwise a `lat,lon`
-pair or a city name geocoded through Open-Meteo). The forecast comes from
-Open-Meteo (free, keyless) by shelling out to `curl`, cached for
-`ATOMMAN_WEATHER_REFRESH` seconds (default 600) and throttled even on failure so
-a broken network doesn't spawn `curl` every cycle. WMO weather codes are mapped
-to the panel's own icon codes (1-40, with day/night variants) by `wmo_to_panel`.
-Everything degrades to no weather (empty fields) if `curl`/network/parse fails.
+pair or a city name geocoded through Open-Meteo's keyless geocoder). The forecast
+comes from met.no's `locationforecast` — the same source GNOME Weather /
+`libgweather` use, so the panel matches the desktop app — free and keyless (it
+requires only an identifying User-Agent, `HTTP_UA`). It is fetched by shelling
+out to `curl`, cached for `ATOMMAN_WEATHER_REFRESH` seconds (default 600) and
+throttled even on failure so a broken network doesn't spawn `curl` every cycle.
+met.no `symbol_code` strings (e.g. `partlycloudy_day`) are mapped to the panel's
+own icon codes (1-40, with day/night variants) by `metno_to_panel`; today's
+high/low is the range of the next ~24 hourly temperatures. Everything degrades to
+no weather (empty fields) if `curl`/network/parse fails.
 
 ### `--dump`
 

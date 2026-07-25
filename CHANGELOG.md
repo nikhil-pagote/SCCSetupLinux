@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 semantic versioning. The version is the single source of truth in `Cargo.toml`.
 
+## [1.9.2] - 2026-07-25
+
+### Changed
+- **Weather now comes from met.no** (Norwegian Meteorological Institute) — the
+  same source GNOME Weather / `libgweather` use — instead of Open-Meteo, so the
+  panel agrees with the desktop weather app. Still free and keyless (met.no
+  requires only an identifying User-Agent, now sent on all requests). Location
+  handling is unchanged (auto IP-geolocation, or `OW_LOCATION` as a `lat,lon`
+  pair / city name); today's high/low is derived from met.no's hourly forecast.
+
+### Fixed
+- **Wrong weather icons.** The condition → panel-icon table was inherited from a
+  community reference whose icon labels were guesses for a different (OpenWeather)
+  code space and do not match this firmware — so e.g. "partly cloudy" drew a
+  night-rain icon. The panel's icon set (1–40) was swept on real hardware and the
+  mapping rebuilt against what it actually draws. Overcast and fog now use the
+  cloudy icon (24), clear/partly-cloudy use sun/sun+cloud/moon (1/2/3), and the
+  unknown-condition fallback is cloudy (24) instead of hail (9).
+
 ## [1.9.1] - 2026-07-22
 
 ### Fixed
@@ -60,6 +79,7 @@ semantic versioning. The version is the single source of truth in `Cargo.toml`.
   rates to the front panel, and applies volume changes from its touch control.
   Packaged as a `.deb` with a systemd unit and udev rule.
 
+[1.9.2]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.2
 [1.9.1]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.1
 [1.9.0]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.0
 [1.8.0]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.8.0
