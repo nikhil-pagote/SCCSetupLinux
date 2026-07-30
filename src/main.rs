@@ -1079,7 +1079,15 @@ fn fetch_met_no(loc: &Located) -> Option<Weather> {
 /// skipped -- the same class of bug as Open-Meteo's `_units` blocks.
 fn parse_met_no(json: &str, zone: &str) -> Option<Weather> {
     let ts = &json[json.find("\"timeseries\":")?..];
-    let symbol = json_string(ts, "\"symbol_code\":")?;
+    // The current-hour condition is in the first entry's next_1_hours block.
+    // met.no emits the blocks as next_12_hours, next_1_hours, next_6_hours, so
+    // the *first* symbol_code in the raw text is the 12h outlook -- its day/night
+    // suffix reflects that whole span (a sun at night) and its condition is not
+    // "now". Prefer next_1_hours; fall back to the first symbol only if absent.
+    let symbol = ts
+        .find("\"next_1_hours\":")
+        .and_then(|i| json_string(&ts[i..], "\"symbol_code\":"))
+        .or_else(|| json_string(ts, "\"symbol_code\":"))?;
     let cur = json_number(ts, "\"air_temperature\":")?;
     let (mut lo, mut hi) = (cur, cur);
     let mut rest = ts;
@@ -1729,6 +1737,23 @@ mod tests {
         let w = parse_met_no(json, "z").expect("parsed");
         assert_eq!(w.code, 3, "clear at night -> moon");
         assert_eq!((w.lo, w.hi), (-2, -2));
+    }
+
+    #[test]
+    fn metno_reads_next_1_hours_not_the_12h_outlook() {
+        // Real met.no key order is instant, next_12_hours, next_1_hours,
+        // next_6_hours -- so the first symbol_code in the raw text belongs to
+        // the 12h outlook, whose day/night suffix reflects the span, not now.
+        // At night that outlook can read *_day and paint a sun. The condition
+        // must come from next_1_hours (the current hour).
+        let json = r#"{"properties":{"meta":{"units":{"air_temperature":"celsius"}},
+          "timeseries":[{"time":"t","data":{"instant":{"details":{"air_temperature":8.0}},
+            "next_12_hours":{"summary":{"symbol_code":"clearsky_day"}},
+            "next_1_hours":{"summary":{"symbol_code":"clearsky_night"}},
+            "next_6_hours":{"summary":{"symbol_code":"partlycloudy_day"}}}}]}}"#;
+        let w = parse_met_no(json, "z").expect("parsed");
+        assert_eq!(w.code, 3, "clear at night -> moon, not the 12h outlook's sun");
+        assert_eq!(w.desc, "clear sky");
     }
 
     #[test]

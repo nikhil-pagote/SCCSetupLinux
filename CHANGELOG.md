@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 semantic versioning. The version is the single source of truth in `Cargo.toml`.
 
+## [1.9.3] - 2026-07-30
+
+### Fixed
+- **Weather icon showed the 12-hour outlook, not the current hour** — and a sun
+  at night. met.no orders each forecast entry's blocks as `next_12_hours`,
+  `next_1_hours`, `next_6_hours`, and the parser read the first `symbol_code` it
+  found, i.e. the 12-hour outlook. Its day/night suffix reflects that whole span,
+  so a clear night rendered as a sun. The parser now reads `next_1_hours` (the
+  current hour). Location accuracy is unchanged — a coarse auto-location can still
+  disagree with your window; pin `OW_LOCATION` for an exact point.
+
 ## [1.9.2] - 2026-07-25
 
 ### Changed
@@ -79,6 +90,7 @@ semantic versioning. The version is the single source of truth in `Cargo.toml`.
   rates to the front panel, and applies volume changes from its touch control.
   Packaged as a `.deb` with a systemd unit and udev rule.
 
+[1.9.3]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.3
 [1.9.2]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.2
 [1.9.1]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.1
 [1.9.0]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.0
