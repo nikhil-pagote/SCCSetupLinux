@@ -156,7 +156,8 @@ applies the chosen mode to the hardware via the vendor EC.
 machine's public IP. Forecast data comes from
 [met.no](https://api.met.no) — the same free, keyless source the GNOME Weather
 app uses — so the panel matches your desktop weather. To pin a location or turn
-it off, edit `/etc/default/scc-lcd`:
+it off, edit `/etc/default/scc-lcd` (or use the optional
+[Settings GUI](#settings-gui-optional)):
 
 ```bash
 #OW_LOCATION=off          # disable weather (no external calls)
@@ -169,10 +170,37 @@ whatever they first receive after power-up. If a name looks wrong right
 after changing hardware, a service restart alone won't fix the display —
 power-cycle the panel.
 
+## Settings GUI (optional)
+
+`scc-lcd-settings` is an optional graphical manager for the daemon, shipped as a
+**separate package** — install it only where you want a GUI; the daemon itself
+runs headless without it. It lets you set the weather location (auto, a city
+name, or exact coordinates) and the refresh interval, then restart the service
+to apply — without hand-editing `/etc/default/scc-lcd`.
+
+It is pure Rust (egui) and independent of any desktop environment (X11 or
+Wayland). It lives in [`manager/`](manager/) as its own crate; build and install
+its own `.deb`:
+
+```bash
+bash manager/tools/build-deb.sh                       # writes ../scc-lcd-settings_<version>_amd64.deb
+sudo apt install ../scc-lcd-settings_<version>_amd64.deb   # pulls in scc-lcd-daemon
+```
+
+Then launch **SCC LCD Settings** from your application menu (or run
+`scc-lcd-settings`). On start it asks for your password once, via polkit, so it
+can write the system config and restart the service; pick a location and hit
+**Apply & restart**. A city name is geocoded to exact coordinates before it is
+saved, so you can confirm the resolved point. Without a graphical display the
+app does nothing — edit `/etc/default/scc-lcd` by hand as above instead.
+
+Prebuilt packages for both the daemon and the GUI are attached to the
+[GitHub releases](https://github.com/nikhil-pagote/SCCSetupLinux/releases).
+
 ## Uninstalling
 
 ```bash
-sudo apt remove scc-lcd-daemon
+sudo apt remove scc-lcd-daemon          # add scc-lcd-settings too, if installed
 ```
 
 This stops and disables the service and removes the udev rule.

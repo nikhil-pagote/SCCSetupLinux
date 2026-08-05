@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 semantic versioning. The version is the single source of truth in `Cargo.toml`.
 
+## [scc-lcd-settings 0.1.0] - 2026-08-05
+
+The companion GUI is versioned independently of the daemon; this entry tracks
+its first release. The daemon itself is unchanged.
+
+### Added
+- **`scc-lcd-settings`, an optional GUI manager**, shipped as a separate `.deb`
+  (`Depends: scc-lcd-daemon`). A pure-Rust (egui) app, independent of any desktop
+  environment (X11/Wayland), that sets the weather location (auto, a city name
+  geocoded to exact coordinates, or a lat,lon pair) and the refresh interval and
+  restarts the service to apply — no hand-editing of `/etc/default/scc-lcd`. It
+  runs unprivileged and elevates once at startup via polkit to write the config
+  and restart the service; without a display it does nothing and the daemon still
+  runs headless. Lives in `manager/` as its own crate.
+
 ## [1.9.3] - 2026-07-30
 
 ### Fixed
@@ -90,6 +105,7 @@ semantic versioning. The version is the single source of truth in `Cargo.toml`.
   rates to the front panel, and applies volume changes from its touch control.
   Packaged as a `.deb` with a systemd unit and udev rule.
 
+[scc-lcd-settings 0.1.0]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/scc-lcd-settings-v0.1.0
 [1.9.3]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.3
 [1.9.2]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.2
 [1.9.1]: https://github.com/nikhil-pagote/SCCSetupLinux/releases/tag/v1.9.1
