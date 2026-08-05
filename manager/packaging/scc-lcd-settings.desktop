@@ -3,6 +3,7 @@ Type=Application
 Name=SCC LCD Settings
 Comment=Configure the SCC front-panel LCD daemon
 Exec=scc-lcd-settings
+Icon=scc-lcd-settings
 Terminal=false
 Categories=Settings;HardwareSettings;
 Keywords=SCC;LCD;AtomMan;Minisforum;weather;

@@ -17,11 +17,14 @@ cargo test --release --manifest-path "$SRC/Cargo.toml"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" \
          "$PKG/usr/share/applications" \
+         "$PKG/usr/share/icons/hicolor/scalable/apps" \
          "$PKG/usr/share/polkit-1/actions"
 
 install -m 755 "$SRC/target/release/scc-lcd-settings" "$PKG/usr/bin/scc-lcd-settings"
 install -m 644 "$SRC/packaging/scc-lcd-settings.desktop" \
         "$PKG/usr/share/applications/scc-lcd-settings.desktop"
+install -m 644 "$SRC/packaging/scc-lcd-settings.svg" \
+        "$PKG/usr/share/icons/hicolor/scalable/apps/scc-lcd-settings.svg"
 install -m 644 "$SRC/packaging/com.github.nikhil_pagote.scc-lcd-settings.policy" \
         "$PKG/usr/share/polkit-1/actions/com.github.nikhil_pagote.scc-lcd-settings.policy"
 
