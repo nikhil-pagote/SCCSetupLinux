@@ -74,14 +74,6 @@ fn is_active_assignment(line: &str, key: &str) -> bool {
         .is_some_and(|r| r.starts_with('='))
 }
 
-fn is_any_assignment(line: &str, key: &str) -> bool {
-    line.trim_start()
-        .trim_start_matches('#')
-        .trim_start()
-        .strip_prefix(key)
-        .is_some_and(|r| r.starts_with('='))
-}
-
 fn finish(lines: Vec<String>, original: &str) -> String {
     let mut s = lines.join("\n");
     if original.ends_with('\n') {
@@ -94,11 +86,17 @@ fn set_or_replace_key(contents: &str, key: &str, value: &str) -> String {
     let mut out = Vec::new();
     let mut done = false;
     for line in contents.lines() {
-        if !done && is_any_assignment(line, key) {
-            out.push(format!("{key}={value}"));
-            done = true;
+        if is_active_assignment(line, key) {
+            if !done {
+                out.push(format!("{key}={value}"));
+                done = true;
+            } else {
+                // additional active duplicate -> comment out so a stale later
+                // value can't win on re-parse
+                out.push(format!("#{line}"));
+            }
         } else {
-            out.push(line.to_string());
+            out.push(line.to_string()); // comments and other lines untouched
         }
     }
     if !done {
@@ -242,5 +240,25 @@ mod tests {
     #[test]
     fn decode_rejects_bad_coords() {
         assert!(decode_request("APPLY\nlocation=coords:91,0\nrefresh=600\nEND\n").is_err());
+    }
+
+    #[test]
+    fn apply_never_rewrites_comment_lines() {
+        // Documentation comments that look like assignments must survive verbatim.
+        let c = "#   OW_LOCATION=denver,us    a specific city\n#OW_LOCATION=off\nATOMMAN_WEATHER_REFRESH=600\n";
+        let out = apply_to_config(c, &Settings { location: Location::Coords(1.0, 2.0), refresh: 600 });
+        assert!(out.contains("#   OW_LOCATION=denver,us    a specific city"), "doc comment clobbered:\n{out}");
+        assert!(out.contains("#OW_LOCATION=off"), "commented setting clobbered:\n{out}");
+        // and the requested value is the one an appended active line carries
+        assert_eq!(parse(&out).location, Location::Coords(1.0, 2.0));
+    }
+
+    #[test]
+    fn apply_neutralizes_duplicate_active_lines() {
+        let c = "OW_LOCATION=old1\nOW_LOCATION=old2\nATOMMAN_WEATHER_REFRESH=600\n";
+        let out = apply_to_config(c, &Settings { location: Location::City("Paris".into()), refresh: 600 });
+        // exactly one active OW_LOCATION line, and it is the new value
+        assert_eq!(parse(&out).location, Location::City("Paris".into()));
+        assert_eq!(out.lines().filter(|l| is_active_assignment(l, "OW_LOCATION")).count(), 1);
     }
 }
