@@ -1,0 +1,17 @@
+[package]
+name = "scc-lcd-settings"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "scc-lcd-settings"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.36"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
