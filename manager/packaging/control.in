@@ -1,0 +1,15 @@
+Package: scc-lcd-settings
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Nikhil Pagote <nikhil.pagote@gmail.com>
+Depends: scc-lcd-daemon, libc6
+Recommends: policykit-1, curl
+Description: GUI manager for the SCC front-panel LCD daemon
+ An optional graphical settings manager for scc-lcd-daemon. Pick the weather
+ location (auto, city, or coordinates) and refresh interval, and restart the
+ service to apply -- without hand-editing the system config file.
+ .
+ Pure Rust (egui), independent of any desktop environment. The daemon runs
+ headless without this package; install it only where you want a GUI.
