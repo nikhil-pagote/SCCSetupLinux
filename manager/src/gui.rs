@@ -33,7 +33,11 @@ impl Session {
         if stdout.read_line(&mut line).ok()? == 0 || line.trim() != "READY" {
             return None;
         }
-        Some(Session { _child: child, stdin, stdout })
+        Some(Session {
+            _child: child,
+            stdin,
+            stdout,
+        })
     }
 
     fn apply(&mut self, s: &Settings) -> Result<(), String> {
@@ -104,7 +108,11 @@ impl App {
 
     /// Build a validated Settings from the form, or an error string.
     fn build(&self) -> Result<Settings, String> {
-        let refresh: u32 = self.refresh.trim().parse().map_err(|_| "Refresh must be a whole number of seconds".to_string())?;
+        let refresh: u32 = self
+            .refresh
+            .trim()
+            .parse()
+            .map_err(|_| "Refresh must be a whole number of seconds".to_string())?;
         if refresh == 0 {
             return Err("Refresh must be greater than 0".into());
         }
@@ -112,7 +120,10 @@ impl App {
             Mode::Auto => Location::Auto,
             Mode::Off => Location::Off,
             Mode::City => {
-                let g = self.resolved.as_ref().ok_or("Click 'Look up' to resolve the city first")?;
+                let g = self
+                    .resolved
+                    .as_ref()
+                    .ok_or("Click 'Look up' to resolve the city first")?;
                 Location::Coords(g.lat, g.lon)
             }
             Mode::Coords => {
@@ -146,7 +157,10 @@ impl eframe::App for App {
             match self.mode {
                 Mode::City => {
                     ui.horizontal(|ui| {
-                        ui.text_edit_singleline(&mut self.city);
+                        if ui.text_edit_singleline(&mut self.city).changed() {
+                            // the resolved coords no longer match the typed city
+                            self.resolved = None;
+                        }
                         if ui.button("Look up").clicked() {
                             match geocode::geocode(self.city.trim()) {
                                 Ok(g) => {
