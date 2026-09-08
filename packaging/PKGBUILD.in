@@ -1,0 +1,32 @@
+# Maintainer: Nikhil Pagote <nikhil.pagote@gmail.com>
+pkgname=scc-lcd-daemon
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Front-panel LCD driver for Minisforum/AtomMan mini PCs"
+arch=('x86_64')
+license=('MIT')
+depends=('pciutils')
+optdepends=('wireplumber: apply volume changes made from the panel touch control'
+            'curl: fetch weather for the date tile')
+backup=('etc/default/scc-lcd')
+install=scc-lcd-daemon.install
+source=()
+
+build() {
+  cd "$startdir"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$startdir"
+  cargo test --release --locked
+}
+
+package() {
+  cd "$startdir"
+  install -Dm755 target/release/scc-lcd-daemon "$pkgdir/usr/bin/scc-lcd-daemon"
+  install -Dm644 sccs-lcd.service          "$pkgdir/usr/lib/systemd/system/sccs-lcd.service"
+  install -Dm644 99-sccs-lcd.rules         "$pkgdir/usr/lib/udev/rules.d/99-sccs-lcd.rules"
+  install -Dm644 packaging/scc-lcd.default "$pkgdir/etc/default/scc-lcd"
+  install -Dm644 LICENSE                   "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -12,6 +12,8 @@ For how the code actually works internally, see [ARCHITECTURE.md](ARCHITECTURE.m
 - Rust/Cargo (edition 2024, so a reasonably recent toolchain — 1.85+).
   Install via [rustup](https://rustup.rs/) if you don't have it.
 - `fakeroot` and `dpkg-deb` — only needed to build the `.deb` package.
+- `fakeroot` and `makepkg` (`pacman` base-devel) — only needed to build the
+  pacman package on Arch/CachyOS.
 - `pciutils` (`lspci`) at runtime — used to detect the GPU name.
 - `wireplumber` (`wpctl`) at runtime — used to read/set system volume.
 - `curl` at runtime — used to fetch weather; optional, weather is simply off
@@ -83,9 +85,22 @@ Installing:
 No further setup is needed; the panel should start showing live stats within
 a second or two.
 
-## Installing from source (Arch, Fedora, other non-Debian distros)
+## Installing on Arch, CachyOS, and other pacman-based distros
 
-There is no `.deb` for non-Debian distros, but the daemon is a single static-ish
+```bash
+bash tools/build-pkg.sh
+sudo pacman -U scc-lcd-daemon-<version>-1-x86_64.pkg.tar.zst
+```
+
+This builds the release binary, runs the test suite (`makepkg` aborts if
+tests fail), and writes the package to the **parent directory of this
+repo** — same convention as `build-deb.sh`. Installing enables and starts
+`sccs-lcd.service` and reloads the udev rule automatically, via
+`packaging/scc-lcd-daemon.install`.
+
+## Installing from source (Fedora and other non-Debian, non-pacman distros)
+
+There is no package for these distros, but the daemon is a single static-ish
 binary with no runtime dependencies beyond `lspci` and `wpctl`, so a manual
 install is a handful of copies. This does by hand exactly what the package's
 `postinst` does.
@@ -187,6 +202,13 @@ bash manager/tools/build-deb.sh                       # writes ../scc-lcd-settin
 sudo apt install ../scc-lcd-settings_<version>_amd64.deb   # pulls in scc-lcd-daemon
 ```
 
+On Arch/CachyOS/pacman-based distros, use the PKGBUILD instead:
+
+```bash
+bash manager/tools/build-pkg.sh                        # writes ../scc-lcd-settings-<version>-1-x86_64.pkg.tar.zst
+sudo pacman -U ../scc-lcd-settings-<version>-1-x86_64.pkg.tar.zst
+```
+
 Then launch **SCC LCD Settings** from your application menu (or run
 `scc-lcd-settings`). On start it asks for your password once, via polkit, so it
 can write the system config and restart the service; pick a location and hit
@@ -201,6 +223,8 @@ Prebuilt packages for both the daemon and the GUI are attached to the
 
 ```bash
 sudo apt remove scc-lcd-daemon          # add scc-lcd-settings too, if installed
+# or, on Arch/CachyOS:
+sudo pacman -R scc-lcd-daemon           # add scc-lcd-settings too, if installed
 ```
 
 This stops and disables the service and removes the udev rule.

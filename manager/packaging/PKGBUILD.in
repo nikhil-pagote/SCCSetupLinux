@@ -1,0 +1,32 @@
+# Maintainer: Nikhil Pagote <nikhil.pagote@gmail.com>
+pkgname=scc-lcd-settings
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="GUI manager for the SCC front-panel LCD daemon"
+arch=('x86_64')
+license=('MIT')
+depends=('scc-lcd-daemon')
+optdepends=('polkit: authenticate to apply settings and restart the service'
+            'curl: fetch weather for the date tile')
+source=()
+
+build() {
+  cd "$startdir"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$startdir"
+  cargo test --release --locked
+}
+
+package() {
+  cd "$startdir"
+  install -Dm755 target/release/scc-lcd-settings "$pkgdir/usr/bin/scc-lcd-settings"
+  install -Dm644 packaging/scc-lcd-settings.desktop \
+          "$pkgdir/usr/share/applications/scc-lcd-settings.desktop"
+  install -Dm644 packaging/scc-lcd-settings.svg \
+          "$pkgdir/usr/share/icons/hicolor/scalable/apps/scc-lcd-settings.svg"
+  install -Dm644 packaging/com.github.nikhil_pagote.scc-lcd-settings.policy \
+          "$pkgdir/usr/share/polkit-1/actions/com.github.nikhil_pagote.scc-lcd-settings.policy"
+}

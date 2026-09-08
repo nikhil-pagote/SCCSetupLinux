@@ -1,0 +1,21 @@
+post_install() {
+    udevadm control --reload-rules
+    udevadm trigger
+    systemctl daemon-reload
+    systemctl enable --now sccs-lcd.service
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    systemctl stop sccs-lcd.service || true
+    systemctl disable sccs-lcd.service || true
+}
+
+post_remove() {
+    udevadm control --reload-rules
+    udevadm trigger
+    systemctl daemon-reload || true
+}
